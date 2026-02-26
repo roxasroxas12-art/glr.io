@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>3D Viewer - Glass Transparent</title>
+  <style>
+    body { margin: 0; overflow: hidden; }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.152.2/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.152.2/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { mergeBufferGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+
+// Scene
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf0f0f0);
+
+// Camera
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+// Renderer
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// Lights
+scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+dirLight.position.set(10, 20, 10);
+scene.add(dirLight);
+
+// Controls
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+// Load GLTF model
+const loader = new GLTFLoader();
+loader.load(
+  "model.gltf",
+  (gltf) => {
+    const model = gltf.scene;
+
+    // Fix Z-up
+    model.rotation.x = -Math.PI / 2;
+
+    // Center model
+    const box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    model.position.sub(center);
+
+    scene.add(model);
+
+    // === Make only Glass panels transparent ===
+    model.traverse((child) => {
+      if (child.isMesh && child.material) {
+        const materials = Array.isArray(child.material) ? child.material : [child.material];
+        materials.forEach(mat => {
+          if (mat.name === "Glass") {
+            mat.transparent = true;
+            mat.opacity = 0.3; // adjust transparency
+            mat.side = THREE.DoubleSide;
+          }
+        });
+      }
+    });
+
+    // === Outlines ===
+    const edgeGeometries = [];
+    model.traverse((child) => {
+      if (child.isMesh) {
+        child.updateWorldMatrix(true, false);
+        const edges = new THREE.EdgesGeometry(child.geometry);
+        edges.applyMatrix4(child.matrixWorld);
+        edgeGeometries.push(edges);
+      }
+    });
+
+    if (edgeGeometries.length > 0) {
+      const mergedEdges = mergeBufferGeometries(edgeGeometries);
+      const lineMesh = new THREE.LineSegments(
+        mergedEdges,
+        new THREE.LineBasicMaterial({ color: 0x000000 })
+      );
+      scene.add(lineMesh);
+    }
+
+    // Camera fit
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z);
+    const fov = camera.fov * (Math.PI / 180);
+    let cameraZ = Math.abs(maxDim / 2 / Math.tan(fov / 2));
+    cameraZ *= 1.5;
+    camera.position.set(cameraZ, cameraZ, cameraZ);
+    camera.near = maxDim / 100;
+    camera.far = maxDim * 100;
+    camera.updateProjectionMatrix();
+
+    controls.target.set(0, 0, 0);
+    controls.update();
+
+  },
+  undefined,
+  (err) => console.error(err)
+);
+
+// Resize
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Animate
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
